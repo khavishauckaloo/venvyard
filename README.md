@@ -10,7 +10,7 @@
   <img alt="Python 3.8+" src="https://img.shields.io/badge/python-3.8%2B-3776AB?style=flat-square">
   <img alt="Dependencies: none" src="https://img.shields.io/badge/dependencies-none-2ea44f?style=flat-square">
   <img alt="Licence: proprietary" src="https://img.shields.io/badge/licence-all%20rights%20reserved-red?style=flat-square">
-  <a href="https://github.com/a-khavish/venvyard/actions/workflows/tests.yml"><img alt="Tests" src="https://github.com/a-khavish/venvyard/actions/workflows/tests.yml/badge.svg?branch=main"></a>
+  <a href="https://github.com/khavishauckaloo/venvyard/actions/workflows/tests.yml"><img alt="Tests" src="https://github.com/khavishauckaloo/venvyard/actions/workflows/tests.yml/badge.svg?branch=main"></a>
 </p>
 
 <p align="center">
@@ -37,7 +37,7 @@ the directory listing. There is no index to fall out of sync with reality.
 ## Install
 
 ```bash
-git clone https://github.com/a-khavish/venvyard.git
+git clone https://github.com/khavishauckaloo/venvyard.git
 cd venvyard
 ./install.sh
 ```
@@ -48,7 +48,7 @@ Open a new terminal (or `source ~/.bashrc`) and you are done.
 <summary>Would rather download than clone?</summary>
 <br>
 
-Take the latest [release](https://github.com/a-khavish/venvyard/releases), or
+Take the latest [release](https://github.com/khavishauckaloo/venvyard/releases), or
 use **Code > Download ZIP**. Either way GitHub wraps everything in a folder
 named after what you downloaded, and drops the leading `v` from a tag. So the
 v1.0.0 release unpacks into `venvyard-1.0.0`, and the main branch unpacks into
@@ -479,4 +479,4 @@ whole or in part, without prior written permission from the owner. Only the
 owner may modify this software.
 
 See [LICENSE](LICENSE) for the full terms. For permission requests, please
-[open an issue](https://github.com/a-khavish/venvyard/issues).
+[open an issue](https://github.com/khavishauckaloo/venvyard/issues).
