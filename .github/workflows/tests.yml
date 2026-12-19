@@ -8,12 +8,20 @@ on:
 
 jobs:
   pytest:
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.image }}
     strategy:
       fail-fast: false
       matrix:
         # The README promises 3.8 and newer, so every claimed version is run.
-        python: ["3.8", "3.9", "3.10", "3.11", "3.12", "3.13"]
+        # setup-python builds nothing below 3.10 for ubuntu-latest, which is
+        # now 26.04, so those legs name the newest image that still has them.
+        include:
+          - { python: "3.8", image: ubuntu-24.04 }
+          - { python: "3.9", image: ubuntu-24.04 }
+          - { python: "3.10", image: ubuntu-latest }
+          - { python: "3.11", image: ubuntu-latest }
+          - { python: "3.12", image: ubuntu-latest }
+          - { python: "3.13", image: ubuntu-latest }
     steps:
       - uses: actions/checkout@v4
 
