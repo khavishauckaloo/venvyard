@@ -9,7 +9,7 @@
   <img alt="Platform: Linux" src="https://img.shields.io/badge/platform-Linux-333?style=flat-square">
   <img alt="Python 3.8+" src="https://img.shields.io/badge/python-3.8%2B-3776AB?style=flat-square">
   <img alt="Dependencies: none" src="https://img.shields.io/badge/dependencies-none-2ea44f?style=flat-square">
-  <img alt="Licence: proprietary" src="https://img.shields.io/badge/licence-all%20rights%20reserved-red?style=flat-square">
+  <img alt="Licence: MIT" src="https://img.shields.io/badge/licence-MIT-2ea44f?style=flat-square">
   <a href="https://github.com/khavishauckaloo/venvyard/actions/workflows/tests.yml"><img alt="Tests" src="https://github.com/khavishauckaloo/venvyard/actions/workflows/tests.yml/badge.svg?branch=main"></a>
 </p>
 
@@ -471,12 +471,10 @@ yourself if you want them gone.
 
 ## Licence
 
-**Copyright © 2026 Khavish Auckaloo. All rights reserved.**
+**Copyright © 2026 Khavish Auckaloo**
 
-This is proprietary software, published here for reference and evaluation only.
-You may read the source. You may **not** copy, modify, distribute or use it, in
-whole or in part, without prior written permission from the owner. Only the
-owner may modify this software.
+I've released venvyard under the [MIT Licence](LICENSE). Use it, change it,
+build on it, including commercially. Just keep the `LICENSE` file in any copy.
 
-See [LICENSE](LICENSE) for the full terms. For permission requests, please
+If you build something with it, I'd love to hear about it —
 [open an issue](https://github.com/khavishauckaloo/venvyard/issues).
