@@ -1,0 +1,30 @@
+{
+  "name": "venvyard",
+  "tagline": "Every Python virtual environment, in one place",
+  "description": "Python virtual environments pile up. They scatter across the disk, you forget what is in them, they eat gigabytes, and renaming a folder silently breaks one.\n\nvenvyard gives you one command to create, find, inspect, copy, rename, repair and clean them up. It can also manage a project's .venv where it is, rebuild environments after a Python upgrade, compare two of them and create them with uv.\n\nA command-line tool for Linux with a guided menu. No dependencies.",
+  "tags": [
+    "Python",
+    "CLI",
+    "Linux",
+    "Bash"
+  ],
+  "category": "Scripts",
+  "type": "Developer tools",
+  "symbol": "terminal",
+  "install_notes": "Install with: pipx install venvyard\n\nTo use --activate, add the shell line shown in the README.",
+  "downloads": [
+    {
+      "platform": "Linux",
+      "url": "https://github.com/khavishauckaloo/venvyard/releases/latest",
+      "keep_updated": true
+    }
+  ],
+  "icon": "",
+  "screenshots": [
+    ".github/app/list.png",
+    ".github/app/menu.png",
+    ".github/app/link.png",
+    ".github/app/diff.png",
+    ".github/app/rebuild.png"
+  ]
+}
