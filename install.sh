@@ -237,6 +237,8 @@ for extra in README.md LICENSE; do
     [ -f "$SRC/$extra" ] && $SUDO cp "$SRC/$extra" "$LIB_DIR/" 2>/dev/null
 done
 $SUDO find "$LIB_DIR" -name '__pycache__' -type d -exec rm -rf {} + 2>/dev/null
+# tells "venvyard --self-uninstall" where the commands went
+printf '%s\n' "$BIN_DIR" | $SUDO tee "$LIB_DIR/.install-sh" >/dev/null
 ok "package installed in $LIB_DIR"
 
 LAUNCHER="$(mktemp)"
@@ -397,5 +399,5 @@ say "      ${CY}venvyard --list${R}           ${D}see what you have${R}"
 say "      ${CY}venvyard --scan${R}           ${D}find venvs already on this machine${R}"
 say ""
 say "  ${D}Your environments live in ${R}${MA}$YARD${R}"
-say "  ${D}Remove venvyard again with ${R}${CY}./install.sh --uninstall${R}"
+say "  ${D}Remove venvyard again with ${R}${CY}venvyard uninstall${R}"
 say ""

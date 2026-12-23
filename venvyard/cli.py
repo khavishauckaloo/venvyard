@@ -36,6 +36,8 @@ SWITCH_OPTS = {
     "--without-pip": "without_pip",
     "--keep": "keep",
     "--import-found": "import_found",
+    "--link-found": "link_found",
+    "--uv": "uv",
     "--in-packages": "in_packages",
     "--pip": "pip",
     "--all": "all",
@@ -365,6 +367,10 @@ def main(argv: list | None = None) -> int:
         for name in ctx.yard.names():
             print(name)
         return 0
+
+    # "venvyard uninstall", the way other tools spell it
+    if command is None and operands == ["uninstall"]:
+        command, operands = "self_uninstall", []
 
     if command is None:
         from . import helptext

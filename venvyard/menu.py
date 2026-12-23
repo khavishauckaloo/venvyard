@@ -466,6 +466,23 @@ def flow_import(ctx):
     pause(ctx)
 
 
+def flow_link(ctx):
+    header(ctx, "manage an environment where it is")
+    path = ask(ctx, "Project folder or environment path", ".")
+    show_command(ctx, ["--link", path])
+    run(ctx, "link", [path])
+    pause(ctx)
+
+
+def flow_diff(ctx):
+    header(ctx, "compare two environments")
+    first = pick_venv(ctx, "First environment")
+    second = pick_venv(ctx, "Second environment")
+    show_command(ctx, ["--diff", first.name, second.name])
+    run(ctx, "diff", [first.name, second.name])
+    pause(ctx)
+
+
 def flow_prune(ctx):
     header(ctx, "clean up what you stopped using")
     days = ask(ctx, "Unused for how many days", str(ctx.cfg.get("prune_days", 90)))
@@ -592,17 +609,20 @@ MENUS = {
         ("Packages in an environment", "a_packages", "names and versions"),
         ("Search", "a_search", "by name, tag or installed package"),
         ("Disk usage", "a_size", "ranked, with a total"),
+        ("Compare two environments", "a_diff", "what differs between them"),
         ("Summary of the whole yard", "a_stats", "counts, sizes, Python versions"),
     ]),
     "reshape": ("How would you like to reshape it?", [
         ("Copy", "a_copy", "byte for byte, paths rewritten, fast"),
         ("Clone", "a_clone", "rebuild clean from the package list"),
         ("Rename", "a_rename", "move and fix the paths inside"),
+        ("Rebuild", "a_rebuild", "same name, fresh, after a Python upgrade"),
     ]),
     "use": ("How do you want to use it?", [
         ("Activate it", "a_activate", "subshell, or the command for your shell"),
         ("Run a single command in it", "a_run", "without activating anything"),
         ("Show me its path", "a_which", "for IDE settings and scripts"),
+        ("Choose it for this folder", "a_use", "then 'vy -a' needs no name"),
     ]),
     "packages": ("What would you like to do with packages?", [
         ("Install", "a_install", "pip install, inside the environment"),
@@ -620,6 +640,7 @@ MENUS = {
     "adopt": ("Find environments living elsewhere", [
         ("Scan for them", "a_scan", "walk a folder and report what is there"),
         ("Import one I know about", "a_import", "move or copy it into the yard"),
+        ("Link one where it is", "a_link", "nothing is moved"),
     ]),
     "health": ("Health", [
         ("Check everything", "a_doctor", "find broken interpreters and stale paths"),
@@ -665,6 +686,10 @@ ACTIONS = {
     "a_delete": flow_delete,
     "a_prune": flow_prune,
     "a_scan": flow_scan,
+    "a_link": flow_link,
+    "a_diff": flow_diff,
+    "a_rebuild": lambda c: flow_inspect(c, "rebuild", "rebuild an environment"),
+    "a_use": lambda c: flow_inspect(c, "use", "choose for this folder"),
     "a_import": flow_import,
     "a_doctor": lambda c: flow_simple(c, "doctor", "health check"),
     "a_repair": lambda c: flow_inspect(c, "repair", "repair an environment", multiple=True),

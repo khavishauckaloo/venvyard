@@ -15,7 +15,7 @@ DEFAULTS = {
     "root": "~/PY_VENV",
     "theme": "default",
     "color": True,
-    "autoname_style": "paren",      # paren -> name(1)   |  dash -> name-1
+    "autoname_style": "dash",       # dash -> name-1     |  paren -> name(1)
     "confirm_destructive": True,
     "default_python": "",           # "" = the interpreter running venvyard
     "with_pip_upgrade": True,       # upgrade pip right after creating

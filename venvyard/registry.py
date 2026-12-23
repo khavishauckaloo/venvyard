@@ -70,7 +70,15 @@ COMMANDS = [
         "environment, which answers 'which venv has django in it?'.",
         ["venvyard --search api", "venvyard -s django --in-packages"]),
 
-    Cmd("which", "--which", "-w", "NAME", G_SEE,
+    Cmd("diff", "--diff", "", "NAME NAME", G_SEE,
+        "Compare the packages in two environments",
+        "Shows packages at different versions, packages only one of them has, "
+        "and a difference in Python. The exit code is 0 when they match and 1 "
+        "when they differ.",
+        ["venvyard --diff web web-backup", "venvyard --diff web api --json"],
+        multi=True),
+
+    Cmd("which", "--which", "-w", "[NAME]", G_SEE,
         "Print the absolute path of an environment",
         "Prints just the path, with nothing else, so it can be used in "
         "scripts and in IDE interpreter settings. Add --python to print the "
@@ -179,6 +187,35 @@ COMMANDS = [
          "venvyard --scan ~/projects --import-found"],
         multi=True),
 
+    Cmd("link", "--link", "", "[PATH ...]", G_MAKE,
+        "Manage an environment where it is, without moving it",
+        "Registers a virtual environment that stays in its project folder. It "
+        "then appears in --list and works with every command. Give the "
+        "environment or the project folder; with no PATH, the current folder "
+        "is used. Deleting a linked environment only removes the link, and "
+        "--prune never touches it.",
+        ["venvyard --link",
+         "venvyard --link ~/projects/site",
+         "venvyard --link ~/projects/api/.venv --as api"],
+        multi=True),
+
+    Cmd("unlink", "--unlink", "", "NAME [NAME ...]", G_MAKE,
+        "Forget a linked environment and leave its files",
+        "Removes the link from the yard. The environment itself is not changed.",
+        ["venvyard --unlink site"],
+        multi=True),
+
+    Cmd("rebuild", "--rebuild", "", "NAME [NAME ...]", G_MAKE,
+        "Recreate an environment in place with the same packages",
+        "Builds a fresh environment under the same name and reinstalls the "
+        "packages, which is what a system Python upgrade calls for. The old one "
+        "is kept aside until the new one is complete and is put back if "
+        "anything fails. Use --python to move to another version.",
+        ["venvyard --rebuild web",
+         "venvyard --rebuild web --python 3.13",
+         "venvyard --yes --rebuild web api"],
+        multi=True),
+
     Cmd("prune", "--prune", "", "", G_MAKE,
         "Find and remove environments you have stopped using",
         "Lists every environment untouched for longer than --days (90 by "
@@ -187,14 +224,15 @@ COMMANDS = [
         ["venvyard --prune", "venvyard --prune --days 30", "venvyard --prune --dry-run"]),
 
     # ---------------------------------------------------------------- using
-    Cmd("activate", "--activate", "-a", "NAME", G_USE,
+    Cmd("activate", "--activate", "-a", "[NAME]", G_USE,
         "Activate an environment in the current shell",
         "Needs the shell integration that the installer sets up, because no "
         "program can change its parent shell on its own. If the integration "
         "is not loaded, venvyard tells you exactly what to run. Only one "
         "environment can be active at a time; activating a second one "
-        "replaces the first.",
-        ["venvyard --activate web", "venvyard -a web"]),
+        "replaces the first. With no name, the environment chosen for this "
+        "folder with --use is activated.",
+        ["venvyard --activate web", "venvyard -a web", "venvyard -a"]),
 
     Cmd("deactivate", "--deactivate", "-D", "", G_USE,
         "Deactivate the environment active in this shell",
@@ -202,7 +240,14 @@ COMMANDS = [
         "shell integration.",
         ["venvyard --deactivate", "venvyard -D"]),
 
-    Cmd("shell", "--shell", "-S", "NAME", G_USE,
+    Cmd("use", "--use", "", "[NAME]", G_USE,
+        "Choose the environment for this folder",
+        "Writes a .venvyard file here. After that, --activate, --shell and "
+        "--which work with no name from this folder or any folder below it. "
+        "With no name, prints the current choice.",
+        ["venvyard --use web", "venvyard -a", "venvyard --use"]),
+
+    Cmd("shell", "--shell", "-S", "[NAME]", G_USE,
         "Open a new shell with an environment already active",
         "Starts a subshell with the environment activated. This always works, "
         "with or without the shell integration. Type exit to come back.",
@@ -311,6 +356,17 @@ COMMANDS = [
         multi=True),
 
     # ---------------------------------------------------------------- tool
+    Cmd("self_uninstall", "--self-uninstall", "", "", G_TOOL,
+        "Remove venvyard itself, keeping your environments",
+        "Works out how venvyard was installed (install.sh, pipx, uv tool or "
+        "pip) and removes it, along with the lines it added to your shell "
+        "startup files. Your environments are never touched. 'venvyard "
+        "uninstall' does the same. To remove packages from an environment, use "
+        "--uninstall NAME PKG instead.",
+        ["venvyard --self-uninstall --dry-run",
+         "venvyard uninstall",
+         "venvyard --self-uninstall --yes"]),
+
     Cmd("menu", "--menu", "-m", "", G_TOOL,
         "Open the guided interactive menu",
         "A step-by-step menu covering every command, for when you would "
@@ -367,7 +423,7 @@ class Opt:
 
 OPTIONS = [
     Opt("--python", "-P", "SPEC", "Interpreter to build with: 3.12, python3.12 or a full path",
-        "create, clone"),
+        "create, clone, rebuild"),
     Opt("--requirements", "-r", "FILE", "Install this requirements file after creating",
         "create"),
     Opt("--with", "", "PKG...", "Install these packages after creating", "create",
@@ -378,10 +434,16 @@ OPTIONS = [
     Opt("--system-site", "", "", "Let the environment see system-wide packages", "create"),
     Opt("--no-pip-upgrade", "", "", "Skip the automatic pip upgrade after creating", "create"),
     Opt("--without-pip", "", "", "Create the environment with no pip at all", "create"),
+    Opt("--uv", "", "", "Create with uv instead of the venv module (much faster)",
+        "create"),
     Opt("--from-export", "", "FILE", "Rebuild from a file written by --export", "create"),
-    Opt("--as", "", "NAME", "Name to give the imported environment", "import"),
+    Opt("--as", "", "NAME", "Name to give the imported or linked environment",
+        "import, link"),
     Opt("--keep", "", "", "Copy instead of moving the original", "import"),
-    Opt("--import-found", "", "", "Adopt every environment the scan turns up", "scan"),
+    Opt("--import-found", "", "", "Move every environment the scan turns up into the yard",
+        "scan"),
+    Opt("--link-found", "", "", "Link every environment the scan turns up, moving nothing",
+        "scan"),
     Opt("--output", "-o", "PATH", "Write output to this file or directory",
         "freeze, export"),
     Opt("--days", "", "N", "Age threshold in days", "prune"),
@@ -394,7 +456,7 @@ OPTIONS = [
     Opt("--yes", "-y", "", "Answer yes to every confirmation", "anything destructive"),
     Opt("--dry-run", "", "", "Show what would happen and change nothing", "anything destructive"),
     Opt("--force", "", "", "Carry on past non-fatal problems", "several"),
-    Opt("--json", "-J", "", "Emit JSON instead of a table", "list, info, packages, stats, search"),
+    Opt("--json", "-J", "", "Emit JSON instead of a table", "list, info, packages, stats, search, diff"),
     Opt("--quiet", "-q", "", "Only print what was asked for", "everywhere"),
     Opt("--verbose", "-v", "", "Show the underlying commands and their output", "everywhere"),
     Opt("--no-color", "", "", "Disable colour (NO_COLOR is honoured too)", "everywhere"),

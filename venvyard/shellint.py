@@ -103,7 +103,7 @@ _venvyard_complete() {
         --theme) COMPREPLY=( $(compgen -W "default ocean sunset matrix mono" -- "$cur") ); return 0 ;;
         --sort)  COMPREPLY=( $(compgen -W "name size python created used packages" -- "$cur") ); return 0 ;;
         --shell-init|--completion) COMPREPLY=( $(compgen -W "bash zsh fish" -- "$cur") ); return 0 ;;
-        -r|--requirements|-o|--output|--from-export|--root|--import) COMPREPLY=( $(compgen -f -- "$cur") ); return 0 ;;
+        -r|--requirements|-o|--output|--from-export|--root|--import|--link) COMPREPLY=( $(compgen -f -- "$cur") ); return 0 ;;
     esac
     local names
     names="$(command venvyard --_names 2>/dev/null)"
@@ -175,7 +175,7 @@ def completion(shell: str = "bash") -> str:
 _FISH_FILE_ARGS = {"--requirements", "--output", "--from-export"}
 _FISH_DIR_ARGS = {"--root"}
 # Commands whose operands are paths rather than environment names.
-_FISH_PATH_CMDS = {"--import", "--scan"}
+_FISH_PATH_CMDS = {"--import", "--scan", "--link"}
 _FISH_CHOICES = {
     "--theme": "default ocean sunset matrix mono",
     "--sort": "name size python created used packages",

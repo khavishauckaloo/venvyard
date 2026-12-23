@@ -22,6 +22,11 @@ from pathlib import Path
 
 META_NAME = ".venvyard.json"
 BAD_NAME_CHARS = set('/\\\0')
+# A new name ends up inside shell scripts, so it may not hold anything a shell
+# would act on.  Existing environments with such names can still be used,
+# repaired and deleted; only creating them is refused.
+UNSAFE_NAME_CHARS = set('$`"\'\\')
+PIN_FILE = ".venvyard"
 RESERVED_NAMES = {"", ".", "..", META_NAME}
 
 
@@ -84,6 +89,64 @@ def validate_name(name: str) -> str:
     return name
 
 
+def validate_new_name(name: str) -> str:
+    """validate_name(), plus the rules for a name venvyard is about to write."""
+    name = validate_name(name)
+    bad = sorted({c for c in name if c in UNSAFE_NAME_CHARS or not c.isprintable()})
+    if bad:
+        shown = " ".join(repr(c)[1:-1] for c in bad)
+        raise VenvyardError(
+            f"name {name!r} may not contain {shown}: a shell would act on it "
+            f"when the environment is activated")
+    if name.startswith("."):
+        raise VenvyardError(
+            f"name {name!r} may not start with '.'; venvyard would not "
+            f"be able to list it")
+    return name
+
+
+def safe_name(name: str) -> str:
+    """Make a folder name found on disk usable as an environment name."""
+    cleaned = "".join("-" if c in UNSAFE_NAME_CHARS or c in BAD_NAME_CHARS
+                      or not c.isprintable() else c for c in name)
+    return cleaned.strip().lstrip(".-") or "env"
+
+
+# ---------------------------------------------------------------------------
+# reading without looking "used"
+# ---------------------------------------------------------------------------
+# Python reads pyvenv.cfg every time it starts, so that file's access time is
+# the one trace left by an environment used directly (an IDE, cron,
+# bin/python).  venvyard's own looking must not disturb it.
+
+def read_quietly(path: Path) -> str:
+    """Read a text file without updating its access time, where allowed."""
+    flag = getattr(os, "O_NOATIME", 0)
+    try:
+        fd = os.open(str(path), os.O_RDONLY | flag)
+    except PermissionError:
+        fd = os.open(str(path), os.O_RDONLY)
+    with os.fdopen(fd, "r", encoding="utf-8", errors="replace") as fh:
+        return fh.read()
+
+
+def access_times_recorded(path: Path) -> bool:
+    """False on a filesystem mounted noatime, where direct use is invisible."""
+    try:
+        return not os.statvfs(str(path)).f_flag & getattr(os, "ST_NOATIME", 1024)
+    except (OSError, AttributeError):
+        return True
+
+
+def same_place(a, b) -> bool:
+    """True when two paths are one directory, however each was spelled."""
+    return os.path.realpath(str(a)) == os.path.realpath(str(b))
+
+
+def find_uv() -> str | None:
+    return shutil.which("uv")
+
+
 def dir_size(path: Path) -> int:
     total = 0
     for root, dirs, files in os.walk(path, onerror=lambda e: None):
@@ -110,7 +173,7 @@ def read_pyvenv_cfg(path: Path) -> dict:
     if not cfg_file.is_file():
         return data
     try:
-        for line in cfg_file.read_text(encoding="utf-8", errors="replace").splitlines():
+        for line in read_quietly(cfg_file).splitlines():
             if "=" in line:
                 k, _, v = line.partition("=")
                 data[k.strip().lower()] = v.strip()
@@ -142,6 +205,8 @@ def _is_text_file(path: Path, probe: int = 4096) -> bool:
 class Venv:
     name: str
     path: Path
+    #: the symlink in the yard, for an environment that lives somewhere else
+    link: Path | None = None
     _meta: dict | None = field(default=None, repr=False)
     _size: int | None = field(default=None, repr=False)
     _pkgs: list | None = field(default=None, repr=False)
@@ -219,13 +284,26 @@ class Venv:
 
     @property
     def last_used(self) -> float | None:
-        value = self.meta.get("last_used")
-        if isinstance(value, (int, float)):
-            return float(value)
+        """The newest evidence of use, whether or not venvyard was involved."""
+        seen = [float(v) for v in (self.meta.get(k) for k in
+                                   ("last_used", "copied_at", "imported_at"))
+                if isinstance(v, (int, float))]
         try:
-            return self.bin.stat().st_atime
+            seen.append((self.path / "pyvenv.cfg").stat().st_atime)
         except OSError:
-            return None
+            pass
+        return max(seen) if seen else None
+
+    @property
+    def linked(self) -> bool:
+        return self.link is not None
+
+    @property
+    def uses_uv(self) -> bool:
+        """True when packages have to be managed with uv: there is no pip."""
+        sp = self.site_packages
+        return bool(sp is not None and not (sp / "pip").is_dir()
+                    and not self.system_site_packages and find_uv())
 
     @property
     def description(self) -> str:
@@ -307,7 +385,13 @@ class Venv:
     # -- health ------------------------------------------------------------
     def health(self) -> tuple[bool, list]:
         """(healthy, [problem, ...])"""
+        if self.linked and not self.path.is_dir():
+            return False, [f"the linked folder {self.path} no longer exists"]
         problems = []
+        if unquoted_activate(self):
+            problems.append("bin/activate does not quote the environment's path")
+        if broken_shebangs(self):
+            problems.append("scripts in bin/ cannot start because the path has a space")
         if not (self.path / "pyvenv.cfg").is_file():
             problems.append("pyvenv.cfg is missing")
         if not self.activate_script.is_file():
@@ -320,7 +404,7 @@ class Venv:
             if base and not Path(base).is_dir():
                 problems.append(f"the base interpreter directory {base} no longer exists")
         recorded = self.recorded_prefix()
-        if recorded and Path(recorded) != self.path:
+        if recorded and not same_place(recorded, self.path):
             problems.append(f"paths inside the venv still point at {recorded}")
         if self.site_packages is None:
             problems.append("site-packages could not be located")
@@ -329,7 +413,7 @@ class Venv:
             if lib_v and real_v and lib_v != real_v:
                 problems.append(
                     f"the base Python moved from {lib_v} to {real_v}; the packages in "
-                    f"lib/python{lib_v} are invisible to it (rebuild with --clone)")
+                    f"lib/python{lib_v} are invisible to it")
         return (not problems), problems
 
     @property
@@ -340,20 +424,10 @@ class Venv:
     def repairable(self) -> bool:
         """False when only a rebuild can help, so we can say so up front."""
         for problem in self.health()[1]:
-            if "base Python moved" in problem or "site-packages could not" in problem:
+            if ("base Python moved" in problem or "site-packages could not" in problem
+                    or "linked folder" in problem):
                 return False
         return True
-
-    # Python writes the venv's own path into bin/activate, but not always the
-    # same way.  Up to 3.11 it is a bare `VIRTUAL_ENV=/path` at the start of a
-    # line; from 3.12 it is `    export VIRTUAL_ENV=/path`, indented and inside
-    # an if/else whose other branch is a `$(cygpath ...)` substitution.  An
-    # expression anchored to the line start missed the 3.12 form entirely, so
-    # --doctor called a hand-moved environment healthy on every modern Python.
-    _PREFIX_RES = (
-        re.compile(r'''^[ \t]*(?:export[ \t]+)?VIRTUAL_ENV=(?![\'"]?\$)[\'"]?(.+?)[\'"]?[ \t]*$''', re.M),
-        re.compile(r'''^[ \t]*set[ \t]+-gx[ \t]+VIRTUAL_ENV[ \t]+(?![\'"]?\$)[\'"]?(.+?)[\'"]?[ \t]*$''', re.M),
-    )
 
     def recorded_prefix(self) -> str | None:
         """The absolute path baked into the activate scripts, whatever it is now."""
@@ -362,10 +436,9 @@ class Venv:
                 text = script.read_text(encoding="utf-8", errors="replace")
             except OSError:
                 continue
-            for pattern in self._PREFIX_RES:
-                m = pattern.search(text)
-                if m:
-                    found = m.group(1).strip()
+            for pattern in _ACTIVATE_PATHS:
+                for m in pattern.finditer(text):
+                    found = _unquote(m.group(2))
                     if found:
                         return found
         return None
@@ -415,8 +488,21 @@ class Venv:
         # itself; leaking that into the environment's own interpreter would
         # put venvyard on sys.path for every pip install and every --run.
         env.pop("PYTHONPATH", None)
-        return subprocess.run(args, capture_output=capture, text=True, env=env,
-                              timeout=timeout, check=check)
+        cfg = self.path / "pyvenv.cfg"
+        try:
+            before = cfg.stat()
+        except OSError:
+            before = None
+        try:
+            return subprocess.run(args, capture_output=capture, text=True, env=env,
+                                  timeout=timeout, check=check)
+        finally:
+            # venvyard's own probing is not "use"; --run records that itself.
+            if before is not None:
+                try:
+                    os.utime(cfg, ns=(before.st_atime_ns, before.st_mtime_ns))
+                except OSError:
+                    pass
 
     def require_interpreter(self) -> Path:
         """The environment's interpreter, or a message saying how to fix it.
@@ -435,8 +521,13 @@ class Venv:
 
     def pip(self, args: list, capture: bool = True,
             timeout: int | None = None) -> subprocess.CompletedProcess:
-        return self.run([str(self.require_interpreter()), "-m", "pip",
-                         "--disable-pip-version-check", *args],
+        python = str(self.require_interpreter())
+        if self.uses_uv:
+            # uv takes the same sub-commands; "uninstall" never prompts there
+            rest = [a for a in args[1:] if a != "-y"]
+            return self.run([find_uv(), "pip", args[0], "--python", python, *rest],
+                            capture=capture, timeout=timeout)
+        return self.run([python, "-m", "pip", "--disable-pip-version-check", *args],
                         capture=capture, timeout=timeout)
 
     def freeze(self) -> str:
@@ -447,6 +538,8 @@ class Venv:
         return proc.stdout
 
     def pip_version(self) -> str:
+        if self.uses_uv:
+            return "managed by uv"
         try:
             proc = self.pip(["--version"], timeout=60)
         except (VenvyardError, OSError, subprocess.SubprocessError):
@@ -519,9 +612,14 @@ class Yard:
         except OSError as exc:
             raise VenvyardError(f"cannot read the yard at {self.root}: {exc}") from exc
         for child in children:
-            if not child.is_dir() or child.is_symlink():
-                continue
             if child.name.startswith(".") and child.name != META_NAME:
+                continue
+            if child.is_symlink():
+                linked = self._linked(child)
+                if linked is not None:
+                    out.append(linked)
+                continue
+            if not child.is_dir():
                 continue
             if looks_like_venv(child):
                 out.append(Venv(child.name, child))
@@ -529,11 +627,25 @@ class Yard:
                 out.append(Venv(child.name, child))
         return out
 
+    def _linked(self, link: Path) -> "Venv | None":
+        """The environment behind a symlink in the yard, if it is one of ours.
+
+        A link whose target has gone is still listed, so that it can be seen
+        and removed.  A link to an unrelated folder is ignored.
+        """
+        target = Path(os.path.realpath(link))
+        if target.exists() and not (target.is_dir() and self.managed(target)):
+            return None
+        return Venv(link.name, target, link=link)
+
+    def linked_targets(self) -> set:
+        return {str(v.path) for v in self.list() if v.linked}
+
     def names(self) -> list:
         return [v.name for v in self.list()]
 
     def exists(self, name: str) -> bool:
-        return (self.root / name).exists()
+        return os.path.lexists(self.root / name)
 
     def managed(self, path: Path) -> bool:
         """True when this directory is an environment venvyard may act on.
@@ -549,6 +661,10 @@ class Yard:
     def get(self, name: str) -> Venv:
         name = validate_name(name)
         path = self.root / name
+        if path.is_symlink():
+            linked = self._linked(path)
+            if linked is not None:
+                return linked
         if not path.is_dir():
             near = self.suggest(name)
             hint = f"  Did you mean '{near}'?" if near else ""
@@ -589,7 +705,7 @@ class Yard:
 
     # -- naming ------------------------------------------------------------
     def auto_name(self, base: str) -> str:
-        style = self.cfg.get("autoname_style", "paren")
+        style = self.cfg.get("autoname_style", "dash")
         if not self.exists(base):
             return base
         for i in range(1, 10000):
@@ -603,25 +719,24 @@ class Yard:
                requirements: str | None = None, packages: list | None = None,
                upgrade_pip: bool = True, description: str = "",
                tags: list | None = None, without_pip: bool = False,
-               progress=None) -> Venv:
-        name = validate_name(name)
-        if name.startswith("."):
-            # list() skips dot directories, so a dot-named environment was
-            # creatable but then invisible to --list, --stats, --doctor,
-            # --prune and completion while still occupying disk.
-            raise VenvyardError(
-                f"name {name!r} may not start with '.'; venvyard would not "
-                f"be able to list it")
+               progress=None, use_uv: bool = False) -> Venv:
+        name = validate_new_name(name)
         target = self.root / name
-        if target.exists():
+        if os.path.lexists(target):
             raise VenvyardError(f"'{name}' already exists at {target}")
         self.ensure_root()
 
         interpreter = resolve_python(python or self.cfg.get("default_python") or "")
-        cmd = [interpreter, "-m", "venv"]
+        if use_uv:
+            if not find_uv():
+                raise VenvyardError("uv is not installed or not on PATH "
+                                    "(https://docs.astral.sh/uv/)")
+            cmd = [find_uv(), "venv", "--python", interpreter]
+        else:
+            cmd = [interpreter, "-m", "venv"]
         if system_site:
             cmd.append("--system-site-packages")
-        if without_pip:
+        if without_pip and not use_uv:
             cmd.append("--without-pip")
         cmd.append(str(target))
 
@@ -659,7 +774,7 @@ class Yard:
         # the same name.  README says an interrupted creation cleans up, so
         # make that true for the whole of it, not just the venv call.
         try:
-            if not without_pip and upgrade_pip:
+            if not without_pip and not use_uv and upgrade_pip:
                 if progress:
                     progress(f"upgrading pip in '{name}'")
                 venv.pip(["install", "--upgrade", "pip", "setuptools", "wheel"],
@@ -712,6 +827,11 @@ class Yard:
 
     def delete(self, name: str) -> Path:
         venv = self.get(name)
+        if venv.link is not None:
+            # Only the link is ours.  The folder it points at belongs to the
+            # project it lives in and is never removed.
+            venv.link.unlink()
+            return venv.path
         path = venv.path.resolve()
         root = self.root.resolve()
         if path == root or root not in path.parents:
@@ -724,12 +844,15 @@ class Yard:
     # -- rename / move -----------------------------------------------------
     def rename(self, old: str, new: str | None = None) -> Venv:
         venv = self.get(old)
-        new = self.auto_name(old) if not new else validate_name(new)
+        new = self.auto_name(old) if not new else validate_new_name(new)
         if new == old:
             raise VenvyardError(f"'{old}' is already called that")
         target = self.root / new
-        if target.exists():
+        if os.path.lexists(target):
             raise VenvyardError(f"'{new}' already exists")
+        if venv.link is not None:
+            os.rename(venv.link, target)      # the environment itself stays put
+            return Venv(new, venv.path, link=target)
         old_path = venv.path
         os.rename(old_path, target)
         moved = Venv(new, target)
@@ -740,9 +863,9 @@ class Yard:
     # -- copy (byte-for-byte) ---------------------------------------------
     def copy(self, source: str, new: str | None = None, progress=None) -> Venv:
         src = self.get(source)
-        new = self.auto_name(source) if not new else validate_name(new)
+        new = self.auto_name(source) if not new else validate_new_name(new)
         target = self.root / new
-        if target.exists():
+        if os.path.lexists(target):
             raise VenvyardError(f"'{new}' already exists")
         if progress:
             progress(f"copying '{source}' to '{new}'")
@@ -761,7 +884,7 @@ class Yard:
     def clone(self, source: str, new: str | None = None, python: str | None = None,
               progress=None) -> Venv:
         src = self.get(source)
-        new = self.auto_name(source) if not new else validate_name(new)
+        new = self.auto_name(source) if not new else validate_new_name(new)
         if self.exists(new):
             raise VenvyardError(f"'{new}' already exists")
         if progress:
@@ -783,7 +906,8 @@ class Yard:
                 recorded = src.python_version or None
         venv = self.create(new, python=python or recorded or None,
                            system_site=src.system_site_packages, upgrade_pip=True,
-                           description=src.description, tags=src.tags, progress=progress)
+                           description=src.description, tags=src.tags, progress=progress,
+                           use_uv=src.uses_uv)
         reqs = [line.strip() for line in frozen.splitlines()
                 if line.strip() and not line.strip().startswith("#")
                 and not line.strip().startswith("-e ")]
@@ -889,9 +1013,12 @@ class Yard:
             venv._pkgs = None
 
         recorded = venv.recorded_prefix()
-        if recorded and Path(recorded) != venv.path:
+        if recorded and not same_place(recorded, venv.path):
             rewrite_paths(venv, recorded, str(venv.path))
             fixed.append(f"rewrote internal paths from {recorded} to {venv.path}")
+        elif unquoted_activate(venv) or broken_shebangs(venv):
+            rewrite_paths(venv, str(venv.path), str(venv.path))
+            fixed.append("re-quoted the path in the activate scripts and bin/")
         cfg = read_pyvenv_cfg(venv.path)
         home = cfg.get("home", "")
         if home and not Path(home).is_dir():
@@ -914,18 +1041,20 @@ class Yard:
             raise VenvyardError(f"{source} does not look like a virtual environment")
         if self.root in source.parents:
             raise VenvyardError(f"{source} is already inside the yard")
-        base = new or source.name
-        if base in (".venv", "venv", "env", ".env"):
-            base = source.parent.name or base
+        if move and str(source) in self.linked_targets():
+            raise VenvyardError(
+                f"{source} is linked into the yard; moving it would break the link.\n"
+                f"  Unlink it first, or pass --keep to copy it.")
+        base = new or default_name(source)
         # Normalise FIRST, then resolve collisions: validate_name() strips
         # whitespace, so exists(base) can be False while the name it actually
         # lands on is already taken.  Checking the wrong one moved the import
         # *inside* the existing environment and overwrote its metadata.
-        base = validate_name(base)
+        base = validate_new_name(base)
         name = base if not self.exists(base) else self.auto_name(base)
         self.ensure_root()
         target = self.root / name
-        if target.exists():
+        if os.path.lexists(target):
             raise VenvyardError(
                 f"'{name}' already exists at {target}; refusing to import over it")
         if move:
@@ -941,6 +1070,125 @@ class Yard:
                         origin=f"imported from {source}", imported_from=str(source),
                         imported_at=time.time())
         return venv
+
+    # -- manage in place --------------------------------------------------
+    def link(self, source: Path, new: str | None = None) -> Venv:
+        """Manage an environment where it is, through a symlink in the yard."""
+        source = Path(os.path.expanduser(str(source))).resolve()
+        if not looks_like_venv(source):
+            for inner in (".venv", "venv", "env"):      # a project folder was given
+                if looks_like_venv(source / inner):
+                    source = source / inner
+                    break
+            else:
+                raise VenvyardError(f"{source} does not hold a virtual environment")
+        root = self.root.resolve()
+        if root == source or root in source.parents:
+            raise VenvyardError(f"{source} is already inside the yard")
+        if str(source) in self.linked_targets():
+            raise VenvyardError(f"{source} is already linked")
+        base = validate_new_name(new) if new else default_name(source)
+        if new and self.exists(base):
+            raise VenvyardError(f"'{base}' already exists")
+        name = self.auto_name(base)
+        self.ensure_root()
+        link = self.root / name
+        os.symlink(source, link, target_is_directory=True)
+        venv = Venv(name, source, link=link)
+        venv.write_meta(quiet=True, linked_at=time.time())
+        return venv
+
+    def unlink(self, name: str) -> Path:
+        venv = self.get(name)
+        if venv.link is None:
+            raise VenvyardError(f"'{name}' lives in the yard, it is not a link. "
+                                f"Use --delete to remove it.")
+        venv.link.unlink()
+        return venv.path
+
+    # -- rebuild in place --------------------------------------------------
+    def rebuild(self, name: str, python: str | None = None, progress=None) -> Venv:
+        """Recreate an environment at the same path with the same packages.
+
+        The old directory is kept aside until the new one is complete, and put
+        back if anything goes wrong.
+        """
+        old = self.get(name)
+        if not old.path.is_dir():
+            raise VenvyardError(f"'{name}': {old.path} no longer exists")
+        with_uv = old.uses_uv
+        lib_v, real_v = old.lib_version, old.interpreter_version
+        frozen = None
+        # Once the base Python has moved, pip in here can no longer see the
+        # environment's own packages, so asking it would lose them.
+        if not (lib_v and real_v and lib_v != real_v):
+            try:
+                # --local: never copy the system's packages into the new one
+                proc = old.pip(["freeze"] if with_uv else ["freeze", "--local"], timeout=180)
+                if proc.returncode == 0:
+                    frozen = proc.stdout
+            except (VenvyardError, OSError, subprocess.SubprocessError):
+                pass
+        if frozen is None:
+            frozen = "\n".join(f"{p}=={v}" for p, v in old.packages()
+                               if v and v != "?" and p not in ("pip", "setuptools", "wheel"))
+        wanted = [line.strip() for line in frozen.splitlines()
+                  if line.strip() and not line.strip().startswith("#")]
+        if not python:
+            for spec in (old.lib_version, old.meta.get("created_with")):
+                try:
+                    if spec:
+                        python = resolve_python(str(spec))
+                        break
+                except VenvyardError:
+                    continue
+        interpreter = resolve_python(python or self.cfg.get("default_python") or "")
+        system_site = old.system_site_packages
+        had_pip = old.site_packages is None or (old.site_packages / "pip").is_dir()
+        meta = dict(old.meta)
+
+        aside = old.path.with_name(f".{old.path.name}.rebuild-backup")
+        if os.path.lexists(aside):
+            raise VenvyardError(f"{aside} already exists from an earlier rebuild; "
+                                f"check it and remove it first")
+        os.rename(old.path, aside)
+        try:
+            if progress:
+                progress(f"creating '{name}' with {interpreter}")
+            if with_uv:
+                cmd = [find_uv(), "venv", "--python", interpreter]
+            else:
+                cmd = [interpreter, "-m", "venv"] + ([] if had_pip else ["--without-pip"])
+            if system_site:
+                cmd.append("--system-site-packages")
+            proc = subprocess.run(cmd + [str(old.path)], capture_output=True, text=True)
+            if proc.returncode != 0:
+                raise VenvyardError(f"could not create the new environment:\n"
+                                    f"{(proc.stderr or proc.stdout).strip()[:600]}")
+            new = Venv(old.name, old.path, link=old.link)
+            if wanted:
+                if progress:
+                    progress(f"installing {len(wanted)} package(s) into '{name}'")
+                import tempfile
+                with tempfile.TemporaryDirectory() as tmp:
+                    req = Path(tmp) / "requirements.txt"
+                    req.write_text("\n".join(wanted) + "\n", encoding="utf-8")
+                    proc = new.pip(["install", "-r", str(req)], timeout=3600)
+                if proc.returncode != 0:
+                    raise VenvyardError(
+                        f"the packages did not install:\n"
+                        f"{(proc.stderr or proc.stdout or '').strip()[:800]}")
+            meta.update(rebuilt_at=time.time(), last_used=time.time(),
+                        python_version=new.python_version, created_with=interpreter)
+            new.write_meta(**meta)
+        except BaseException as exc:
+            shutil.rmtree(old.path, ignore_errors=True)
+            os.rename(aside, old.path)
+            if isinstance(exc, VenvyardError):
+                raise VenvyardError(f"'{name}' was left as it was: {exc}") from exc
+            raise
+        shutil.rmtree(aside, ignore_errors=True)
+        return new
 
     # -- scan the filesystem ----------------------------------------------
     def scan(self, roots: list | None = None, skip: list | None = None,
@@ -1016,19 +1264,140 @@ class Yard:
 
     def stale(self, days: int) -> list:
         cutoff = time.time() - days * 86400
-        return [v for v in self.list() if (v.last_used or 0) < cutoff]
+        return [v for v in self.list()
+                if not v.linked and (v.last_used or 0) < cutoff]
 
 
 # ---------------------------------------------------------------------------
 # path rewriting - the part that makes rename/copy/repair actually work
 # ---------------------------------------------------------------------------
 
+def default_name(source: Path) -> str:
+    """The name for an environment found at *source*: usually its project."""
+    base = source.name
+    if base in (".venv", "venv", "env", ".env"):
+        base = source.parent.name or base
+    return safe_name(base)
+
+
+# The lines in the activate scripts that assign the environment's path.  Group 1
+# is everything before the value, group 2 the value as written (quoted or not).
+_ACTIVATE_PATHS = (
+    # bash/zsh: VIRTUAL_ENV=...   (never VIRTUAL_ENV=$... )
+    re.compile(r'''^([ \t]*(?:export[ \t]+)?VIRTUAL_ENV=)(?![\'"]?\$)(.+?)[ \t]*$''', re.M),
+    # fish
+    re.compile(r'''^([ \t]*set[ \t]+-gx[ \t]+VIRTUAL_ENV[ \t]+)(?![\'"]?[$(])(.+?)[ \t]*$''', re.M),
+    # csh
+    re.compile(r'''^([ \t]*setenv[ \t]+VIRTUAL_ENV[ \t]+)(?![\'"]?\$)(.+?)[ \t]*$''', re.M),
+    # the Cygwin branch that Python 3.12+ writes
+    re.compile(r'''^([ \t]*(?:export[ \t]+)?VIRTUAL_ENV=\$\(cygpath[ \t]+)(?!-)(.+?)(?=\)[ \t]*$)''', re.M),
+)
+_ACTIVATE_FILES = ("activate", "activate.fish", "activate.csh")
+
+
+def _unquote(value: str) -> str:
+    value = value.strip()
+    if value[:1] in ("'", '"') and value[-1:] == value[:1]:
+        try:
+            parts = shlex.split(value)
+            return parts[0] if parts else ""
+        except ValueError:
+            return value[1:-1]
+    return value
+
+
+def unquoted_activate(venv: Venv) -> bool:
+    """True when an activate script has the path bare and it needs quotes."""
+    for name in _ACTIVATE_FILES:
+        try:
+            text = (venv.bin / name).read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        for pattern in _ACTIVATE_PATHS:
+            for m in pattern.finditer(text):
+                value = m.group(2)
+                if value[:1] not in ("'", '"') and shlex.quote(value) != value:
+                    return True
+    return False
+
+
+def broken_shebangs(venv: Venv) -> list:
+    """Scripts whose #! line points into this venv through a path with a space."""
+    if " " not in str(venv.path) or not venv.bin.is_dir():
+        return []
+    start = f"#!{venv.path}/bin/".encode()
+    hits = []
+    for entry in venv.bin.iterdir():
+        if entry.is_symlink() or not entry.is_file():
+            continue
+        try:
+            with open(entry, "rb") as fh:
+                if fh.read(len(start)) == start:
+                    hits.append(entry)
+        except OSError:
+            continue
+    return hits
+
+
+def _replace_prefix(raw: bytes, old: bytes, new: bytes) -> bytes:
+    """Replace *old* only where it is a whole path, not the start of another.
+
+    Renaming "api" must leave ".../api-shared" alone.
+    """
+    if old == new:
+        return raw
+    pattern = re.escape(old) + rb'''(?=[/"'\r\n:;]|\Z)'''
+    return re.sub(pattern, lambda _m: new, raw)
+
+
+def _fix_shebang(raw: bytes, old: str, new: str) -> bytes:
+    """Point a script's #! line at the new path, in a form the kernel accepts.
+
+    A #! line cannot hold a space, so such paths get the same /bin/sh
+    launcher that pip itself writes.
+    """
+    start = f"#!{old}/bin/".encode()
+    if not raw.startswith(start):
+        return raw
+    line, _, body = raw.partition(b"\n")
+    words = line[len(start):].decode("utf-8", "replace").split()
+    if not words:
+        return raw
+    exe = f"{new}/bin/{words[0]}"
+    args = "".join(f" {w}" for w in words[1:])
+    if " " in exe or len(exe) + len(args) > 125:
+        head = f"#!/bin/sh\n'''exec' \"{exe}\"{args} \"$0\" \"$@\"\n' '''"
+    else:
+        head = f"#!{exe}{args}"
+    return head.encode() + b"\n" + body
+
+
+def _fix_activate(text: str, script: str, old: str, new: str) -> str:
+    """Write the new path, correctly quoted, and the new prompt."""
+    quoted = shlex.quote(new)
+    for pattern in _ACTIVATE_PATHS:
+        text = pattern.sub(lambda m: m.group(1) + quoted, text)
+
+    was, now = os.path.basename(old), os.path.basename(new)
+    if was != now:
+        # the default prompt is the folder name, written in a few styles
+        text = text.replace(f"({was}) ", f"({now}) ")
+        for token in {was, shlex.quote(was)}:
+            fresh = shlex.quote(now)
+            text = text.replace(f'("{token}") ', f'("{fresh}") ')
+            text = text.replace(f") {token} (set_color", f") {fresh} (set_color")
+            text = re.sub(r"(VIRTUAL_ENV_PROMPT[= ])" + re.escape(token) + r"$",
+                          lambda m: m.group(1) + fresh, text, flags=re.M)
+    return text
+
+
 def rewrite_paths(venv: Venv, old_prefix: str, new_prefix: str) -> int:
-    """Replace every baked-in absolute path inside a venv.  Returns file count."""
+    """Replace every baked-in absolute path inside a venv.  Returns file count.
+
+    Passing the same path twice re-quotes what is already there.
+    """
     old_prefix = str(old_prefix).rstrip("/")
     new_prefix = str(new_prefix).rstrip("/")
-    if old_prefix == new_prefix:
-        return 0
     old_b, new_b = old_prefix.encode(), new_prefix.encode()
     changed = 0
 
@@ -1063,9 +1432,18 @@ def rewrite_paths(venv: Venv, old_prefix: str, new_prefix: str) -> int:
             continue
         if b"\0" in raw[:4096]:
             continue
+        if path.parent == venv.bin and path.name in _ACTIVATE_FILES:
+            updated = _fix_activate(raw.decode("utf-8", "surrogateescape"), path.name,
+                                    old_prefix, new_prefix
+                                    ).encode("utf-8", "surrogateescape")
+        else:
+            updated = _fix_shebang(raw, old_prefix, new_prefix)
+            updated = _replace_prefix(updated, old_b, new_b) if updated is raw else updated
+        if updated == raw:
+            continue
         try:
             mode = path.stat().st_mode
-            path.write_bytes(raw.replace(old_b, new_b))
+            path.write_bytes(updated)
             os.chmod(path, stat.S_IMODE(mode))
             changed += 1
         except OSError:
@@ -1104,7 +1482,7 @@ def resolve_python(spec: str) -> str:
     """
     spec = (spec or "").strip()
     if not spec:
-        return sys.executable
+        return getattr(sys, "_base_executable", None) or sys.executable
 
     candidate = Path(os.path.expanduser(spec))
     if candidate.is_file() and os.access(candidate, os.X_OK):

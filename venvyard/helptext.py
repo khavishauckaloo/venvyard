@@ -87,7 +87,7 @@ def full_help(p: Palette) -> str:
         f"Quote any name containing a space:  {p('cmd', 'venvyard -d ' + chr(34) + 'my space' + chr(34))}",
         f"Rename, clone and copy take {p('key','OLD=NEW')} pairs so you can do many at once:",
         f"    {p('cmd','venvyard -R web=website api=backend')}",
-        f"Leave the new name off and one is made for you ({p('name','web')} {g['arrow']} {p('name','web(1)')}):",
+        f"Leave the new name off and one is made for you ({p('name','web')} {g['arrow']} {p('name','web-1')}):",
         f"    {p('cmd','venvyard -C web')}",
         f"With exactly two plain names, rename reads as OLD NEW:",
         f"    {p('cmd','venvyard -R web website')}",
@@ -105,6 +105,9 @@ def full_help(p: Palette) -> str:
         ("venvyard -K web=web-backup", "duplicate before a risky upgrade"),
         ("venvyard -s django --in-packages", "which environment has django?"),
         ("venvyard --scan ~/projects", "find environments living outside the yard"),
+        ("venvyard --link ~/projects/site", "manage its .venv where it is"),
+        ("venvyard --rebuild web", "recreate it after a Python upgrade"),
+        ("venvyard --use web", "then 'vy -a' works in this folder"),
         ("venvyard --prune --days 60", "clean up what you stopped using"),
     ]:
         left = "  " + p("cmd", ex)
@@ -165,7 +168,8 @@ def command_help(p: Palette, token: str) -> str | None:
     relevant = [o for o in OPTIONS
                 if cmd.long.lstrip("-") in o.applies or o.applies in ("everywhere",)
                 or (o.applies == "anything destructive" and cmd.key in
-                    ("delete", "prune", "clone", "copy", "rename", "import"))]
+                    ("delete", "prune", "clone", "copy", "rename", "import",
+                     "link", "unlink", "rebuild"))]
     if relevant:
         out.append("")
         out.append("  " + p("header", "Options that apply", bold=True))

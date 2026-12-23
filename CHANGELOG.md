@@ -3,6 +3,35 @@
 All notable changes to venvyard are recorded here.
 This project follows [Semantic Versioning](https://semver.org/).
 
+## [1.1.0] - 2026-12-23
+
+### Added
+- `--link`, `--unlink` and `--scan --link-found`: manage an environment where it
+  is, without moving it.
+- `--rebuild`: recreate an environment in place, restoring the old one if
+  anything fails.
+- `--use`: choose an environment per folder, so `vy -a` needs no name.
+- `--diff`: compare the packages in two environments.
+- `--self-uninstall`, or `venvyard uninstall`: remove venvyard however it was
+  installed, keeping your environments.
+- uv support: `--create --uv`, and package commands in environments without pip.
+- Installable with pipx or `uv tool`; releases publish to PyPI from a tag.
+- End-to-end tests, and `ARCHITECTURE.md`.
+
+### Changed
+- Automatic names are now `web-1` instead of `web(1)`. Set
+  `autoname_style paren` for the old style.
+- New names may not contain `$`, backticks, quotes or backslashes.
+- `--which`, `--activate` and `--shell` accept no name when a folder has one
+  chosen.
+
+### Fixed
+- Copying or renaming to a name with brackets or spaces broke activation.
+- Renaming to a path with a space broke `pip` and other scripts.
+- A crafted environment name could run a command on activation.
+- Renaming `api` could also rewrite paths pointing at `api-shared`.
+- `--prune` could offer to delete an environment in daily use outside venvyard.
+
 ## [1.0.0] - 2026-09-27
 
 First release.

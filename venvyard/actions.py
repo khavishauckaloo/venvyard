@@ -12,11 +12,12 @@ import time
 from pathlib import Path
 
 from . import __version__
+from . import selfremove
 from .colors import Spinner, Table, bar, rule, term_width, vlen
 from .core import (KNOWN_VERSIONS, Venv, VenvyardError, Yard, available_pythons,
                    detect_distro, human_age, human_size, install_commands,
                    interpreter_report, iso, looks_like_venv, read_pyvenv_cfg,
-                   resolve_python, validate_name)
+                   resolve_python, validate_name, PIN_FILE, access_times_recorded)
 from . import config as configmod
 
 SORT_KEYS = ("name", "size", "python", "created", "used", "packages")
@@ -25,6 +26,11 @@ SORT_KEYS = ("name", "size", "python", "created", "used", "packages")
 # ---------------------------------------------------------------------------
 # shared helpers
 # ---------------------------------------------------------------------------
+
+def short_path(path: Path) -> str:
+    text, home = str(path), str(Path.home())
+    return "~" + text[len(home):] if text == home or text.startswith(home + os.sep) else text
+
 
 def health_glyph(ctx, venv: Venv) -> str:
     g = ctx.pal.glyph
@@ -87,6 +93,7 @@ def venv_json(venv: Venv, with_packages: bool = False) -> dict:
         "tags": venv.tags,
         "healthy": healthy,
         "problems": problems,
+        "linked": venv.linked,
     }
     if with_packages:
         data["package_list"] = [{"name": n, "version": v} for n, v in venv.packages()]
@@ -136,6 +143,8 @@ def act_list(ctx, names):
             notes.append(p("text", v.description))
         if v.tags:
             notes.append(p("accent", " ".join("#" + t for t in v.tags)))
+        if v.linked:
+            notes.insert(0, p("dim", "linked " + g["arrow"] + " " + short_path(v.path.parent)))
         row = [health_glyph(ctx, v), p("name", v.name), p("info", v.python_version),
                p("num", v.package_count)]
         if show_size:
@@ -173,6 +182,7 @@ def act_info(ctx, names):
         ctx.out(rule(p, v.name))
         rows = [
             ("Path", p("path", v.path)),
+            *([("Linked from", p("path", v.link))] if v.linked else []),
             ("Python", p("info", v.python_version) + p("dim", f"   (base: {v.base_prefix})")),
             ("Interpreter", p("path", v.python)),
             ("Packages", p("num", v.package_count)),
@@ -274,9 +284,7 @@ def act_search(ctx, names):
 
 
 def act_which(ctx, names):
-    if not names:
-        raise VenvyardError("which environment? e.g. venvyard --which web")
-    venv = ctx.yard.get(names[0])
+    venv = ctx.yard.get(names[0] if names else pinned_name())
     target = venv.python if ctx.opts.get("python_flag") else venv.path
     ctx.raw_out(str(target))
     return 0
@@ -425,6 +433,7 @@ def act_create(ctx, names):
                     description=ctx.opts.get("desc", "") or (spec or {}).get("description", ""),
                     tags=ctx.opts.get("tags") or (spec or {}).get("tags"),
                     without_pip=bool(ctx.opts.get("without_pip")),
+                    use_uv=bool(ctx.opts.get("uv")),
                     progress=sp.update,
                 )
             made.append(venv)
@@ -464,6 +473,19 @@ def act_delete(ctx, names):
         ctx.out("  " + p("dim", "Leave it first with ") + p("cmd", "venvyard -D")
                 + p("dim", ", or delete it anyway with ") + p("cmd", "--force"))
         return 1
+
+    links = [v for v in venvs if v.linked]
+    venvs_on_disk = [v for v in venvs if not v.linked]
+    for v in links:
+        if ctx.dry_run:
+            ctx.out(p("dim", "would unlink ") + p("name", v.name)
+                    + p("dim", f"  (files stay in {v.path})"))
+            continue
+        ctx.yard.delete(v.name)
+        ctx.ok(f"unlinked {p('name', v.name)} " + p("dim", f"- files are still in {v.path}"))
+    venvs = venvs_on_disk
+    if not venvs:
+        return 1 if missing else 0
 
     ctx.yard.with_sizes(venvs)
     total = sum(v.size() for v in venvs)
@@ -633,7 +655,9 @@ def act_scan(ctx, names):
     p, g = ctx.pal, ctx.pal.glyph
     roots = names or ctx.cfg.get("scan_roots") or ["~"]
     with Spinner(p, "scanning") as sp:
-        found = ctx.yard.scan(roots=roots, progress=sp.update)
+        linked = ctx.yard.linked_targets()
+        found = [f for f in ctx.yard.scan(roots=roots, progress=sp.update)
+                 if str(f) not in linked]
     if ctx.json:
         ctx.emit_json([{"path": str(f), "python": read_pyvenv_cfg(f).get("version", "unknown"),
                         "size_bytes": Venv(f.name, f).size()} for f in found])
@@ -652,7 +676,17 @@ def act_scan(ctx, names):
         table.add(p("path", str(f)), p("info", v.python_version), p("num", human_size(size)))
     ctx.out(table.render())
     ctx.out("  " + p("dim", f"{human_size(total)} in total"))
-    if ctx.opts.get("import_found"):
+    if ctx.opts.get("link_found"):
+        for f in found:
+            if ctx.dry_run:
+                ctx.out(p("dim", "would link ") + p("path", f))
+                continue
+            try:
+                venv = ctx.yard.link(f)
+                ctx.ok(f"linked {p('name', venv.name)} " + p("dim", f"-> {f}"))
+            except VenvyardError as exc:
+                ctx.err(str(exc))
+    elif ctx.opts.get("import_found"):
         if not ctx.confirm(f"Import all {len(found)} into {ctx.yard.root}?"):
             ctx.info("Nothing was imported.")
             return 1
@@ -664,9 +698,12 @@ def act_scan(ctx, names):
                 ctx.err(str(exc))
     else:
         ctx.out("")
-        ctx.out("  " + p("dim", "Adopt one with   ")
+        ctx.out("  " + p("dim", "Manage in place  ")
+                + p("cmd", "venvyard --scan --link-found")
+                + p("dim", "   (nothing moves)"))
+        ctx.out("  " + p("dim", "Move one in      ")
                 + p("cmd", f"venvyard --import {shlex.quote(str(found[0]))}"))
-        ctx.out("  " + p("dim", "Adopt them all   ")
+        ctx.out("  " + p("dim", "Move them all    ")
                 + p("cmd", "venvyard --scan --import-found"))
     return 0
 
@@ -684,6 +721,9 @@ def act_prune(ctx, names):
     if days < 0:
         raise VenvyardError("--days cannot be negative")
     stale = ctx.yard.stale(days)
+    if ctx.yard.root.is_dir() and not access_times_recorded(ctx.yard.root):
+        ctx.note(p("warn", g["warn"]) + " this disk does not record access times, so "
+                 "use outside venvyard is not visible. Check the list carefully.")
     if not stale:
         ctx.ok(f"Nothing has been unused for more than {days} days.")
         return 0
@@ -767,9 +807,7 @@ def integration_hint():
 
 def act_activate(ctx, names):
     p, g = ctx.pal, ctx.pal.glyph
-    if not names:
-        raise VenvyardError("which environment? e.g. venvyard --activate web")
-    venv = ctx.yard.get(names[0])
+    venv = ctx.yard.get(names[0] if names else pinned_name())
     healthy, problems = venv.health()
     if not healthy and not ctx.opts.get("force"):
         raise VenvyardError(
@@ -837,9 +875,7 @@ def act_deactivate(ctx, names):
 
 def act_shell(ctx, names):
     p, g = ctx.pal, ctx.pal.glyph
-    if not names:
-        raise VenvyardError("which environment? e.g. venvyard --shell web")
-    venv = ctx.yard.get(names[0])
+    venv = ctx.yard.get(names[0] if names else pinned_name())
     healthy, problems = venv.health()
     if not healthy and not ctx.opts.get("force"):
         raise VenvyardError(f"'{venv.name}' is not healthy: {problems[0]}\n"
@@ -1013,6 +1049,9 @@ def act_upgrade_pip(ctx, names):
         return 0
     failed = 0
     for v in venvs:
+        if v.uses_uv:
+            ctx.info(f"{p('name', v.name)} " + p("dim", "is managed by uv; there is no pip to upgrade"))
+            continue
         before = v.pip_version()
         with Spinner(p, f"upgrading pip in {v.name}"):
             proc = v.pip(["install", "--upgrade", "pip", "setuptools", "wheel"], timeout=900)
@@ -1174,9 +1213,12 @@ def act_doctor(ctx, names):
         if venv.repairable:
             ctx.out("      " + p("dim", "fix: ")
                     + p("cmd", f"venvyard --repair {shlex.quote(name)}"))
+        elif venv.linked and not venv.path.is_dir():
+            ctx.out("      " + p("dim", "forget it: ")
+                    + p("cmd", f"venvyard --unlink {shlex.quote(name)}"))
         else:
             ctx.out("      " + p("dim", "rewriting paths cannot fix this; rebuild it: ")
-                    + p("cmd", f"venvyard --clone {shlex.quote(name)}=<newname>"))
+                    + p("cmd", f"venvyard --rebuild {shlex.quote(name)}"))
     ctx.out("")
     fixable = sum(1 for name in problems if ctx.yard.get(name).repairable)
     line = f"{len(problems)} of {len(venvs)} need attention."
@@ -1185,7 +1227,7 @@ def act_doctor(ctx, names):
                 + p("cmd", "venvyard --repair --all"))
     else:
         ctx.out("  " + p("dim", line + "  None can be fixed by rewriting paths; "
-                                       "rebuild them with ") + p("cmd", "--clone"))
+                                       "see the advice above."))
     return 1
 
 
@@ -1212,7 +1254,7 @@ def act_repair(ctx, names):
             ctx.err(f"'{v.name}' cannot be repaired by rewriting paths.")
             ctx.out("      " + p("text", v.health()[1][0]))
             ctx.out("      " + p("dim", "rebuild it instead: ")
-                    + p("cmd", f"venvyard --clone {shlex.quote(v.name)}=<newname>"))
+                    + p("cmd", f"venvyard --rebuild {shlex.quote(v.name)}"))
             failed += 1
             continue
         try:
@@ -1420,7 +1462,197 @@ def act_menu(ctx, names):
     return run_menu(ctx)
 
 
+# ---------------------------------------------------------------------------
+# managing in place, rebuilding, comparing, per-project choice
+# ---------------------------------------------------------------------------
+
+def act_link(ctx, names):
+    p = ctx.pal
+    as_name = ctx.opts.get("as_name")
+    if as_name and len(names) > 1:
+        raise VenvyardError("--as can only be used when linking a single environment")
+    failed = 0
+    for raw in names or ["."]:
+        if ctx.dry_run:
+            ctx.out(p("dim", "would link ") + p("path", raw))
+            continue
+        try:
+            venv = ctx.yard.link(Path(raw), new=as_name)
+        except VenvyardError as exc:
+            failed += 1
+            ctx.err(str(exc))
+            continue
+        ctx.ok(f"linked {p('name', venv.name)} " + p("dim", "-> ") + p("path", venv.path)
+               + p("dim", "   nothing was moved"))
+    return 1 if failed else 0
+
+
+def act_unlink(ctx, names):
+    p = ctx.pal
+    if not names:
+        raise VenvyardError("which link? e.g. venvyard --unlink site")
+    for name in names:
+        if ctx.dry_run:
+            ctx.yard.get(name)
+            ctx.out(p("dim", "would unlink ") + p("name", name))
+            continue
+        target = ctx.yard.unlink(name)
+        ctx.ok(f"unlinked {p('name', name)} " + p("dim", f"- files are still in {target}"))
+    return 0
+
+
+def act_rebuild(ctx, names):
+    p = ctx.pal
+    venvs = select(ctx, names)
+    failed = 0
+    for v in venvs:
+        if ctx.dry_run:
+            ctx.out(p("dim", "would rebuild ") + p("name", v.name)
+                    + p("dim", f" with {v.package_count} package(s)"))
+            continue
+        if ctx.yard.is_active(v) and not ctx.opts.get("force"):
+            ctx.err(f"'{v.name}' is active in this shell. Deactivate it, or pass --force.")
+            failed += 1
+            continue
+        if not ctx.confirm(f"Rebuild '{v.name}' and reinstall {v.package_count} package(s)?"):
+            ctx.info("Nothing was changed.")
+            failed += 1
+            continue
+        try:
+            with Spinner(p, f"rebuilding {v.name}") as sp:
+                new = ctx.yard.rebuild(v.name, python=ctx.opts.get("python"),
+                                       progress=sp.update)
+        except VenvyardError as exc:
+            ctx.err(str(exc))
+            failed += 1
+            continue
+        ctx.ok(f"rebuilt {p('name', new.name)} "
+               + p("dim", f"   Python {new.python_version}, {new.package_count} packages"))
+    return 1 if failed else 0
+
+
+def act_diff(ctx, names):
+    p = ctx.pal
+    if len(names) != 2:
+        raise VenvyardError("give two environments, e.g. venvyard --diff web web-1")
+    a, b = ctx.yard.get(names[0]), ctx.yard.get(names[1])
+    left, right = dict(a.packages()), dict(b.packages())
+    only_a = {k: left[k] for k in sorted(left.keys() - right.keys(), key=str.lower)}
+    only_b = {k: right[k] for k in sorted(right.keys() - left.keys(), key=str.lower)}
+    changed = {k: [left[k], right[k]]
+               for k in sorted(left.keys() & right.keys(), key=str.lower)
+               if left[k] != right[k]}
+    pythons = [a.python_version, b.python_version]
+    differ = bool(only_a or only_b or changed or pythons[0] != pythons[1])
+    if ctx.json:
+        ctx.emit_json({"a": a.name, "b": b.name, "python": pythons, "only_in_a": only_a,
+                       "only_in_b": only_b, "changed": changed})
+        return 1 if differ else 0
+    ctx.out(rule(p, f"{a.name}  vs  {b.name}"))
+    if not differ:
+        ctx.ok("Same Python and the same packages.")
+        return 0
+    table = Table(p, [("PACKAGE", "<", 30), (a.name[:18], "<", 18), (b.name[:18], "<", 18)])
+    if pythons[0] != pythons[1]:
+        table.add(p("key", "Python"), p("info", pythons[0]), p("info", pythons[1]))
+    for name, (x, y) in changed.items():
+        table.add(p("name", name), p("warn", x), p("warn", y))
+    for name, ver in only_a.items():
+        table.add(p("name", name), p("ok", ver), p("dim", "-"))
+    for name, ver in only_b.items():
+        table.add(p("name", name), p("dim", "-"), p("ok", ver))
+    ctx.out(table.render())
+    ctx.out("  " + p("dim", f"{len(changed)} at different versions, {len(only_a)} only in "
+                            f"{a.name}, {len(only_b)} only in {b.name}"))
+    return 1
+
+
+def find_pin(start: Path | None = None) -> Path | None:
+    """The nearest .venvyard file, here or in a parent directory."""
+    here = start or Path.cwd()
+    for folder in (here, *here.parents):
+        candidate = folder / PIN_FILE
+        if candidate.is_file():
+            return candidate
+    return None
+
+
+def pinned_name() -> str:
+    pin = find_pin()
+    if pin is None:
+        raise VenvyardError("which environment? Give a name, or choose one for this "
+                            "folder with venvyard --use NAME")
+    lines = pin.read_text(encoding="utf-8", errors="replace").strip().splitlines()
+    if not lines:
+        raise VenvyardError(f"{pin} is empty")
+    return lines[0].strip()
+
+
+def act_use(ctx, names):
+    p = ctx.pal
+    if not names:
+        pin = find_pin()
+        if pin is None:
+            ctx.info("No environment is chosen for this folder.")
+            return 1
+        ctx.raw_out(pinned_name())
+        return 0
+    venv = ctx.yard.get(names[0])
+    pin = Path.cwd() / PIN_FILE
+    if ctx.dry_run:
+        ctx.out(p("dim", "would write ") + p("path", pin))
+        return 0
+    pin.write_text(venv.name + "\n", encoding="utf-8")
+    ctx.ok(f"this folder now uses {p('name', venv.name)} " + p("dim", f"(saved in {PIN_FILE})"))
+    ctx.out("  " + p("dim", "Activate it from here, or below, with ") + p("cmd", "vy -a"))
+    return 0
+
+
+def act_self_uninstall(ctx, names):
+    """Remove the program itself.  Environments are left alone."""
+    p = ctx.pal
+    if names:
+        ctx.err("--self-uninstall takes no names.  To remove packages from an "
+                "environment, use " + p("cmd", "venvyard --uninstall NAME PKG"))
+        return 2
+    method, detail = selfremove.detect()
+    if method == "source":
+        ctx.err(f"venvyard is running from the source folder {detail}, so there "
+                "is nothing installed to remove")
+        return 1
+    files = selfremove.installer_files(detail) if method == "install.sh" else []
+    changes = selfremove.shell_files()
+
+    ctx.out(p("heading", f"venvyard was installed with {method}. This will:"))
+    if method == "install.sh":
+        for path in files:
+            ctx.out(f"  remove {path}")
+    else:
+        ctx.out(f"  run {' '.join(detail)}")
+    for rc, _ in changes:
+        ctx.out(f"  remove the venvyard lines from {rc}")
+    ctx.out(p("dim", f"  Your environments in {ctx.yard.root} are kept."))
+
+    if ctx.dry_run:
+        ctx.info("--dry-run: nothing was removed.")
+        return 0
+    if not ctx.confirm("Uninstall venvyard?"):
+        ctx.out("Nothing was removed.")
+        return 1
+    if method == "install.sh":
+        for path in files:
+            selfremove.remove_path(path)
+    else:
+        selfremove.run_manager(detail)
+    selfremove.clean(changes)
+    ctx.ok("venvyard was uninstalled. Open a new terminal to finish.")
+    return 0
+
+
 DISPATCH = {
+    "self_uninstall": act_self_uninstall,
+    "link": act_link, "unlink": act_unlink, "rebuild": act_rebuild, "diff": act_diff,
+    "use": act_use,
     "list": act_list, "info": act_info, "packages": act_packages, "search": act_search,
     "which": act_which, "stats": act_stats, "size": act_size,
     "create": act_create, "delete": act_delete, "clone": act_clone, "copy": act_copy,
