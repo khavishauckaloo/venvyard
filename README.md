@@ -539,6 +539,13 @@ pytest                      # everything
 pytest -m "not slow"        # skip the tests that build real environments
 ```
 
+To see which lines the tests run (CI fails if the total drops below 84%):
+
+```bash
+pip install coverage
+coverage run -m pytest && coverage combine && coverage report
+```
+
 Unit tests cover names, path handling and the shell snippets. The tests in
 `tests/e2e` run the real command against a fake home folder: real environments,
 fake local packages (no network), real bash, zsh and fish, the installer and the

@@ -30,6 +30,8 @@ PY_VENV/
 # Testing
 .pytest_cache/
 .coverage
+.coverage.*
+!.coveragerc
 htmlcov/
 .tox/
 .mypy_cache/

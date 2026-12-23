@@ -988,6 +988,10 @@ def act_uninstall(ctx, names):
     if any(flag in pkgs for flag in ("-y", "--yes")):
         ctx.yes = True
         pkgs = [x for x in pkgs if x not in ("-y", "--yes")]
+    # pip uninstall has no --dry-run of its own, so this one is venvyard's too
+    if "--dry-run" in pkgs:
+        ctx.dry_run = True
+        pkgs = [x for x in pkgs if x != "--dry-run"]
     if not pkgs:
         raise VenvyardError("which packages should be removed?")
     if ctx.dry_run:

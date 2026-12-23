@@ -3,6 +3,16 @@
 All notable changes to venvyard are recorded here.
 This project follows [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Fixed
+- `--uninstall NAME PKG --dry-run` now previews the removal instead of handing
+  `--dry-run` to pip, which rejects it.
+
+### Added
+- Tests for every menu entry and for the delete, move and rewrite paths,
+  including their failures. CI measures coverage and keeps it from dropping.
+
 ## [1.1.0] - 2026-12-23
 
 ### Added

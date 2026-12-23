@@ -1,0 +1,14 @@
+[run]
+# the end-to-end tests run venvyard as real processes; measure those too
+patch = subprocess
+source_pkgs = venvyard
+parallel = true
+
+[paths]
+source =
+    venvyard
+    */venvyard
+
+[report]
+show_missing = true
+skip_covered = true
