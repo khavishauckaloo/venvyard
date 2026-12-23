@@ -268,7 +268,8 @@ COMMANDS = [
         "Install packages into an environment",
         "Runs pip install inside the named environment. Anything after the "
         "name goes to pip verbatim, so pip's own flags work. That also means "
-        "venvyard's own options must come before the environment name.",
+        "venvyard's own options must come before the environment name. With "
+        "--dry-run after the name, pip shows what it would install.",
         ["venvyard --install web requests flask",
          "venvyard --install web -U requests",
          "venvyard --install web -r extra-requirements.txt",
@@ -278,7 +279,8 @@ COMMANDS = [
     Cmd("uninstall", "--uninstall", "", "NAME PKG [PKG ...]", G_PKG,
         "Remove packages from an environment",
         "Runs pip uninstall -y inside the named environment. Everything after "
-        "the name goes to pip, so put venvyard's own options before it.",
+        "the name goes to pip, except --yes and --dry-run, which venvyard "
+        "handles wherever they are written.",
         ["venvyard --uninstall web flask"],
         raw_after=1),
 

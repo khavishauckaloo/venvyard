@@ -294,3 +294,17 @@ def test_removing_packages(box, cli):
     assert installed()
     assert cli("--uninstall", "web", "demo", answers=["y"])[0] == 0
     assert not installed()
+
+
+@pytest.mark.parametrize("uv", [False, True])
+def test_install_dry_run_never_claims_to_have_installed(box, cli, uv):
+    if uv and not shutil.which("uv"):
+        pytest.skip("uv is not installed")
+    box.vy("--create", "web", "--no-pip-upgrade", *(["--uv"] if uv else []))
+    for args in (["--install", "web", "demo==1.0", "--dry-run"],
+                 ["--dry-run", "--install", "web", "demo==1.0"]):
+        code, text = cli(*args)
+        assert code == 0, text
+        assert "installed into" not in text
+    assert "demo" not in box.vy("--freeze", "web").stdout
+    assert cli("--install", "web", "no-such-package", "--dry-run")[0] != 0

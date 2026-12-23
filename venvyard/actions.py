@@ -965,6 +965,17 @@ def act_install(ctx, names):
         ctx.out(p("dim", "would install ") + p("name", " ".join(pkgs))
                 + p("dim", " into ") + p("name", venv.name))
         return 0
+    # written after the name, --dry-run is pip's: let it resolve, but never
+    # report an install that did not happen
+    if "--dry-run" in pkgs:
+        proc = venv.pip(["install", *pkgs], capture=not ctx.verbose, timeout=3600)
+        if proc.returncode != 0:
+            detail = (proc.stderr or proc.stdout or "") if not ctx.verbose else ""
+            raise VenvyardError(f"pip failed in '{venv.name}':\n{detail.strip()[:1200]}")
+        if not ctx.verbose:
+            ctx.out(((proc.stdout or "") + (proc.stderr or "")).strip())
+        ctx.info("--dry-run: nothing was installed.")
+        return 0
     venv.touch_used()
     before = venv.package_count          # must be read before pip runs
     ctx.note(p("dim", f"installing into {venv.name}: ") + p("name", " ".join(pkgs)))
