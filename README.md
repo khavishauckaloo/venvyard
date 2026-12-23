@@ -6,6 +6,7 @@
 </p>
 
 <p align="center">
+  <a href="https://pypi.org/project/venvyard/"><img alt="PyPI" src="https://img.shields.io/pypi/v/venvyard?style=flat-square"></a>
   <img alt="Platform: Linux" src="https://img.shields.io/badge/platform-Linux-333?style=flat-square">
   <img alt="Python 3.8+" src="https://img.shields.io/badge/python-3.8%2B-3776AB?style=flat-square">
   <img alt="Dependencies: none" src="https://img.shields.io/badge/dependencies-none-2ea44f?style=flat-square">
@@ -36,8 +37,7 @@ the directory listing. There is no index to fall out of sync with reality.
 
 ## Install
 
-With [pipx](https://pipx.pypa.io) or [uv](https://docs.astral.sh/uv/), once a
-release is on PyPI:
+From [PyPI](https://pypi.org/project/venvyard/), with [pipx](https://pipx.pypa.io) or [uv](https://docs.astral.sh/uv/):
 
 ```bash
 pipx install venvyard        # or: uv tool install venvyard
