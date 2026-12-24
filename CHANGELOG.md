@@ -3,7 +3,7 @@
 All notable changes to venvyard are recorded here.
 This project follows [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [1.2.0] - 2026-12-24
 
 ### Changed
 - Linux is the supported system. macOS still runs but is marked as untested,

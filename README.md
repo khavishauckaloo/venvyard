@@ -65,12 +65,12 @@ Open a new terminal (or `source ~/.bashrc`) and you are done.
 Take the latest [release](https://github.com/khavishauckaloo/venvyard/releases), or
 use **Code > Download ZIP**. Either way GitHub wraps everything in a folder
 named after what you downloaded, and drops the leading `v` from a tag. So the
-v1.1.1 release unpacks into `venvyard-1.1.1`, and the main branch unpacks into
+v1.2.0 release unpacks into `venvyard-1.2.0`, and the main branch unpacks into
 `venvyard-main`. Neither is plain `venvyard`:
 
 ```bash
-unzip venvyard-1.1.1.zip     # or venvyard-main.zip
-cd venvyard-1.1.1            # or venvyard-main
+unzip venvyard-1.2.0.zip     # or venvyard-main.zip
+cd venvyard-1.2.0            # or venvyard-main
 ./install.sh
 ```
 
