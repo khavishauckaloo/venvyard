@@ -23,6 +23,7 @@ jobs:
           - { python: "3.11", image: ubuntu-latest }
           - { python: "3.12", image: ubuntu-latest }
           - { python: "3.13", image: ubuntu-latest }
+          - { python: "3.14", image: ubuntu-latest }
     steps:
       - uses: actions/checkout@v4
 

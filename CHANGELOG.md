@@ -3,6 +3,14 @@
 All notable changes to venvyard are recorded here.
 This project follows [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Changed
+- Linux is the supported system. macOS still runs but is marked as untested,
+  and `install.sh` warns about it. Other systems, including native Windows, are
+  refused. Removing venvyard works everywhere.
+- CI also runs on Python 3.14.
+
 ## [1.1.1] - 2026-12-24
 
 ### Fixed

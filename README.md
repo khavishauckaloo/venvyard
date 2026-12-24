@@ -96,8 +96,12 @@ safe.
 | `./install.sh --quiet` | install with minimal output (`-q` also works) |
 | `./install.sh --uninstall` | remove it again (your environments are left alone) |
 
-**Requirements:** Linux, Python 3.8+, and the `venv` module. There are no
+**Requirements:** Linux (including WSL), Python 3.8+, and the `venv` module. There are no
 third-party dependencies; it is all standard library.
+
+venvyard is built and tested on Linux. **It has not been tested on macOS**: it
+may work, but run `venvyard --prune --dry-run` and check the list before pruning.
+Native Windows is not supported (WSL is).
 
 **No Python at all?** venvyard is written in Python, so it cannot conjure
 Python out of nothing, but the installer is plain shell and handles the

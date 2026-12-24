@@ -356,6 +356,14 @@ def main(argv: list | None = None) -> int:
         print(pal("err", pal.glyph["cross"]) + " " + str(exc), file=sys.stderr)
         return 2
 
+    # Linux is what is tested; macOS is let through untested.  Removing venvyard
+    # works everywhere, so that an older install can always be cleaned up.
+    removing = command == "self_uninstall" or (command is None and operands == ["uninstall"])
+    if not sys.platform.startswith(("linux", "darwin")) and not removing:
+        print("venvyard does not support this system (Linux only; macOS is untested). "
+              "To remove it: venvyard uninstall", file=sys.stderr)
+        return 2
+
     try:
         ctx = build_context(opts, raw, shell_eval)
     except VenvyardError as exc:

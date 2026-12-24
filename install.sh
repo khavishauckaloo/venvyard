@@ -66,6 +66,16 @@ else
     LIB_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/$TOOL"
 fi
 
+# Built and tested on Linux.  macOS may work, so it is warned rather than
+# refused; --uninstall stays usable anywhere.
+if [ "$UNINSTALL" = 0 ]; then
+    case "$(uname -s)" in
+        Linux) ;;
+        Darwin) warn "venvyard has not been tested on macOS. Check 'venvyard --prune --dry-run' before pruning." ;;
+        *) die "venvyard does not support $(uname -s); it is built for Linux" ;;
+    esac
+fi
+
 SUDO=""
 if [ "$SYSTEM" = 1 ] && [ "$(id -u)" != "0" ]; then
     command -v sudo >/dev/null 2>&1 || die "--system needs root; install sudo or run as root"
