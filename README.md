@@ -1,24 +1,21 @@
 <h1 align="center">venvyard</h1>
 
-<p align="center">
-  <strong>Every Python virtual environment on your machine, in one place.</strong><br>
-  Create, find, inspect, copy, rename, rebuild and clean them up, with one command.
-</p>
+<p align="center"><i>Every Python virtual environment on your machine, in one place.</i></p>
 
 <p align="center">
-  <a href="https://pypi.org/project/venvyard/"><img alt="PyPI" src="https://img.shields.io/pypi/v/venvyard?style=flat-square"></a>
-  <img alt="Platform: Linux" src="https://img.shields.io/badge/platform-Linux-333?style=flat-square">
-  <img alt="Python 3.8+" src="https://img.shields.io/badge/python-3.8%2B-3776AB?style=flat-square">
-  <img alt="Dependencies: none" src="https://img.shields.io/badge/dependencies-none-2ea44f?style=flat-square">
-  <img alt="Licence: MIT" src="https://img.shields.io/badge/licence-MIT-2ea44f?style=flat-square">
-  <a href="https://github.com/khavishauckaloo/venvyard/actions/workflows/tests.yml"><img alt="Tests" src="https://github.com/khavishauckaloo/venvyard/actions/workflows/tests.yml/badge.svg?branch=main"></a>
+  <a href="https://github.com/khavishauckaloo/venvyard/actions/workflows/tests.yml"><img src="https://github.com/khavishauckaloo/venvyard/actions/workflows/tests.yml/badge.svg?branch=main" alt="Tests"></a>
+  <a href="https://pypi.org/project/venvyard/"><img src="https://img.shields.io/pypi/v/venvyard" alt="PyPI"></a>
+  <a href="https://github.com/khavishauckaloo/venvyard/blob/main/LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT license"></a>
+  <img src="https://img.shields.io/badge/platform-Linux-lightgrey" alt="Linux">
+  <img src="https://img.shields.io/badge/python-3.8%2B-3776AB" alt="Python 3.8+">
+  <img src="https://img.shields.io/badge/dependencies-none-2ea44f" alt="Dependencies: none">
 </p>
+
+Create, find, inspect, copy, rename, rebuild and clean them up, with one command.
 
 <p align="center">
   <img src="https://raw.githubusercontent.com/khavishauckaloo/venvyard/main/docs/screenshots/list.png" alt="venvyard --list showing every environment with its Python version, package count, size and age" width="100%">
 </p>
-
----
 
 ## Why
 
@@ -32,8 +29,6 @@ default), and gives you one command to manage the lot.
 
 Because every environment is a direct child of one folder, the registry **is**
 the directory listing. There is no index to fall out of sync with reality.
-
----
 
 ## Install
 
@@ -117,8 +112,6 @@ detecting whichever package manager is on your PATH. Answer `n` and it simply
 prints the command for you to run yourself. The same applies when Python is
 present but the `venv` module is missing, a common gap on Debian and Ubuntu.
 
----
-
 ## The thirty-second tour
 
 ```bash
@@ -135,8 +128,6 @@ venvyard --use web                 # in a project folder; then plain "vy -a" wor
 venvyard --prune --days 60         # clean up what you stopped using
 venvyard                           # ...or just run it and use the menu
 ```
-
----
 
 ## Everyday use
 
@@ -191,8 +182,6 @@ installed venvyard uses it for `--install`, `--uninstall`, `--freeze` and
 `--outdated` in them. This works for uv environments you link or import too.
 
 <img src="https://raw.githubusercontent.com/khavishauckaloo/venvyard/main/docs/screenshots/uv.png" alt="venvyard --create with --uv" width="66%">
-
----
 
 ## What it looks like
 
@@ -294,8 +283,6 @@ four steps:
 <img src="https://raw.githubusercontent.com/khavishauckaloo/venvyard/main/docs/screenshots/scan.png" alt="venvyard --scan listing virtual environments found outside the yard with their sizes" width="88%">
 </details>
 
----
-
 ## Every command
 
 `venvyard --help` gives the full reference with examples;
@@ -387,8 +374,6 @@ Each command also has a page of its own, with every option that applies to it:
 `--days N`, `--sort KEY`, `--in-packages`, `--pip`, `--all`, `--broken`,
 `--yes/-y`, `--dry-run`, `--force`, `--json/-J`, `--quiet/-q`, `--verbose/-v`,
 `--no-color`, `--theme NAME`, `--root DIR`, `--ascii`.
-
----
 
 ## Things worth knowing
 
@@ -518,8 +503,6 @@ Per-command overrides: `--root DIR`, `--theme NAME`.
 | `VENVYARD_ASCII` | ASCII box drawing instead of Unicode |
 | `VENVYARD_NO_CLEAR` | Stop the menu clearing the screen |
 
----
-
 ## Coming from somewhere else
 
 Already have environments scattered across your projects? Link them as above, or
@@ -533,8 +516,6 @@ venvyard --scan --import-found          # adopt everything it finds
 
 Importing moves the environment into the yard and repairs its paths, so it works
 from its new home. Pass `--keep` to copy instead of move.
-
----
 
 ## Tests
 
@@ -559,8 +540,6 @@ menu. Tests for a shell or uv are skipped when it is not installed.
 Nothing in the suite can touch a real `~/PY_VENV`. How the pieces fit together
 is described in [ARCHITECTURE.md](https://github.com/khavishauckaloo/venvyard/blob/main/ARCHITECTURE.md).
 
----
-
 ## Uninstalling
 
 ```bash
@@ -578,9 +557,7 @@ packages from an environment.)
 
 <img src="https://raw.githubusercontent.com/khavishauckaloo/venvyard/main/docs/screenshots/self-uninstall.png" alt="venvyard uninstall --dry-run listing what would be removed" width="88%">
 
----
-
-## Licence
+## License
 
 **Copyright © 2026 Khavish Auckaloo**
 
